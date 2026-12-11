@@ -9,9 +9,13 @@
   // ---------- Configuración ----------
   const CATS_DEFAULT = [
     '🛒 Supermercado', '🍽️ Comida fuera', '🏠 Casa y cuentas', '🚗 Transporte',
-    '💊 Salud', '👶 Hijos', '🎓 Educación', '🎉 Entretención', '👕 Ropa',
-    '🎁 Regalos', '✈️ Viajes', '🏦 Bancos y comisiones', '📦 Otros'
+    '💊 Salud', '🎓 Educación', '🎉 Entretención', '👕 Ropa', '🛍️ Compras', '🍦 Gustitos',
+    '📺 Suscripciones', '🛡️ Seguros', '🎁 Regalos', '✈️ Viajes', '💸 Intereses', '🏦 Bancos y comisiones',
+    '🤷 No sé', '📦 Otros'
   ];
+  // v3 (dic 2026): categorías nuevas y Hijos eliminada (sus gastos van a Educación, Salud, etc.)
+  const CATS_V3 = ['🛍️ Compras', '🍦 Gustitos', '📺 Suscripciones', '🛡️ Seguros', '💸 Intereses', '🤷 No sé'];
+  const CATS_QUITADAS_V3 = ['👶 Hijos'];
   // Categorías que agrega la importación de cartolas (se suman a las listas ya guardadas en cada teléfono)
   const CATS_NUEVAS = ['🏦 Bancos y comisiones'];
   const SIN_CAT = '❓ Por clasificar';
@@ -50,6 +54,16 @@
     // Efectivo no es categoría: un retiro se clasifica según en qué se usó la plata
     const c3 = LS.get('cfg.cats', null);
     if (c3 && c3.includes('💵 Efectivo')) LS.set('cfg.cats', c3.filter(x => x !== '💵 Efectivo'));
+    // v3: sumar categorías nuevas antes de "Otros" y quitar Hijos (una sola vez por teléfono)
+    const c4 = LS.get('cfg.cats', null);
+    if (c4 && !LS.get('cfg.catsV3', false)) {
+      const lista = c4.filter(x => !CATS_QUITADAS_V3.includes(x));
+      const faltan = CATS_V3.filter(x => !lista.includes(x));
+      const otros = lista.indexOf('📦 Otros');
+      if (otros >= 0) lista.splice(otros, 0, ...faltan); else lista.push(...faltan);
+      LS.set('cfg.cats', lista);
+    }
+    LS.set('cfg.catsV3', true);
   })();
   const esGiro = g => /^GIRO\b|CAJERO|REDBANC|RETIRO EFECTIVO/.test(String(g.glosa || '').toUpperCase());
 
