@@ -10,10 +10,10 @@
   const CATS_DEFAULT = [
     '🛒 Supermercado', '🍽️ Comida fuera', '🏠 Casa y cuentas', '🚗 Transporte',
     '💊 Salud', '👶 Hijos', '🎓 Educación', '🎉 Entretención', '👕 Ropa',
-    '🎁 Regalos', '✈️ Viajes', '🏦 Bancos y comisiones', '💵 Efectivo', '📦 Otros'
+    '🎁 Regalos', '✈️ Viajes', '🏦 Bancos y comisiones', '📦 Otros'
   ];
   // Categorías que agrega la importación de cartolas (se suman a las listas ya guardadas en cada teléfono)
-  const CATS_NUEVAS = ['🏦 Bancos y comisiones', '💵 Efectivo'];
+  const CATS_NUEVAS = ['🏦 Bancos y comisiones'];
   const SIN_CAT = '❓ Por clasificar';
   // Solo los movimientos de tipo gasto suman (los importados pueden ser pagos de tarjeta, inversiones, transferencias…)
   const esGasto = g => !g.tipo || g.tipo === 'gasto';
@@ -47,7 +47,11 @@
       LS.set('cfg.cats', c);
     }
     LS.set('cfg.catsV2', true);
+    // Efectivo no es categoría: un retiro se clasifica según en qué se usó la plata
+    const c3 = LS.get('cfg.cats', null);
+    if (c3 && c3.includes('💵 Efectivo')) LS.set('cfg.cats', c3.filter(x => x !== '💵 Efectivo'));
   })();
+  const esGiro = g => /^GIRO\b|CAJERO|REDBANC|RETIRO EFECTIVO/.test(String(g.glosa || '').toUpperCase());
 
   const cfg = {
     get url() { return LS.get('cfg.url', ''); },
@@ -398,6 +402,7 @@
       return `<li class="clasif" data-id="${esc(g.id)}">
         <div class="cab"><span>${esc(g.glosa || g.nota)}</span><span class="monto">${clp(g.monto)}</span></div>
         <div class="meta">${fechaCorta(g.fecha)} · ${esc(g.origen)}${g.nota ? ' · ' + esc(g.nota) : ''}</div>
+        ${esGiro(g) ? '<div class="parecido">💵 Retiro en efectivo: ¿en qué se usó? Elige esa categoría, o divídelo si fue para varias cosas.</div>' : ''}
         ${p ? `<div class="parecido">¿Es el mismo gasto que anotaste el ${fechaCorta(p.fecha)}? ${esc(p.categoria)}${p.nota ? ' · ' + esc(p.nota) : ''} · ${esc(p.pagador)}
           <div class="otras"><button data-accion="duplicado">Sí, es el mismo</button></div></div>` : ''}
         <div class="amb">${AMBITOS.map(a => `<button type="button" class="chip" role="radio" data-amb="${a.toLowerCase()}" aria-checked="${amb(estado.clasifAmb[g.id]) === a.toLowerCase()}">${a}</button>`).join('')}</div>
