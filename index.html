@@ -38,6 +38,22 @@
           <div id="chips-pagador" class="segment" role="radiogroup" aria-label="Quién pagó"></div>
         </div>
 
+        <div id="bloque-simple">
+          <div class="campo">
+            <span class="etiqueta">¿De quién es el gasto?</span>
+            <div id="chips-ambito" class="segment" role="radiogroup" aria-label="Familiar o personal"></div>
+          </div>
+          <label class="check"><input type="checkbox" id="por-cobrar"> <span><b>Por cobrar</b>: lo pagué yo, pero me lo devuelven</span></label>
+        </div>
+
+        <div id="partes-wrap" class="tarjeta oculto">
+          <h2>Partes del gasto</h2>
+          <div id="partes"></div>
+          <button type="button" id="btn-add-parte" class="link">＋ Agregar parte</button>
+          <p id="partes-resto" class="ayuda"></p>
+        </div>
+        <button type="button" id="btn-dividir" class="link">✂️ Dividir en varias categorías o partes por cobrar</button>
+
         <div class="fila">
           <label class="campo">
             <span class="etiqueta">Fecha</span>
@@ -80,6 +96,7 @@
         <button type="button" class="mes-btn" data-delta="1" aria-label="Mes siguiente">›</button>
       </div>
       <button type="button" class="aviso-pend oculto" data-ir="clasificar"></button>
+      <div id="r-filtro" class="segment filtro-ambito" role="radiogroup" aria-label="Ver gastos"></div>
       <div class="tarjeta total-mes">
         <span>Total del mes</span>
         <strong id="r-total">$0</strong>
@@ -90,8 +107,17 @@
         <div id="r-personas"></div>
       </div>
       <div class="tarjeta">
+        <h2>Familiar y personal</h2>
+        <div id="r-ambitos"></div>
+      </div>
+      <div class="tarjeta">
         <h2>Por categoría</h2>
         <div id="r-categorias"></div>
+      </div>
+      <div class="tarjeta">
+        <h2>Por cobrar</h2>
+        <p class="ayuda">Lo que pagaste por otros y te tienen que devolver. No suma como gasto.</p>
+        <div id="r-cobrar"></div>
       </div>
     </section>
 

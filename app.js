@@ -18,6 +18,21 @@
   // Solo los movimientos de tipo gasto suman (los importados pueden ser pagos de tarjeta, inversiones, transferencias…)
   const esGasto = g => !g.tipo || g.tipo === 'gasto';
   const PERSONAS_DEFAULT = ['Rafael', 'Danit'];
+  const COBRAR = '🔁 Por cobrar';                 // parte que pagaste por otros y te devuelven: no es gasto
+  const AMBITOS = ['Familiar', 'Personal'];
+  const amb = a => (a === 'personal' ? 'personal' : 'familiar');
+  const nombreAmb = a => (amb(a) === 'personal' ? 'Personal' : 'Familiar');
+  // Un movimiento puede venir dividido en partes (columna "partes", JSON). Sin partes es una sola parte.
+  function partesDe(g) {
+    if (g.partes) {
+      try {
+        const p = JSON.parse(g.partes);
+        if (Array.isArray(p) && p.length) return p.map(x => ({ monto: Number(x.monto) || 0, categoria: x.categoria || SIN_CAT, ambito: amb(x.ambito) }));
+      } catch { /* partes mal escritas: se usa el movimiento entero */ }
+    }
+    return [{ monto: Number(g.monto) || 0, categoria: g.cobro ? COBRAR : (g.categoria || SIN_CAT), ambito: amb(g.ambito) }];
+  }
+  const montoCobrar = g => partesDe(g).filter(p => p.categoria === COBRAR).reduce((s, p) => s + p.monto, 0);
 
   const LS = {
     get(k, def) { try { const v = localStorage.getItem(k); return v === null ? def : JSON.parse(v); } catch { return def; } },
@@ -102,6 +117,17 @@
     gastosDelMes(ym) {
       return this.delMes(ym).filter(esGasto).map(g => g.categoria ? g : { ...g, categoria: SIN_CAT });
     },
+    // Partes que suman como gasto (sin lo por cobrar), con el filtro familiar/personal aplicado
+    partesDelMes(ym, filtro = '') {
+      return this.gastosDelMes(ym).flatMap(g => partesDe(g).map(p => ({ ...g, ...p })))
+        .filter(p => p.categoria !== COBRAR && (!filtro || p.ambito === filtro));
+    },
+    // Todos los movimientos con algo por cobrar (de cualquier mes)
+    porCobrar() {
+      const meses = new Set([...Object.keys(this.cache()), ...this.cola().filter(c => c.gasto).map(c => mesDe(c.gasto.fecha))]);
+      return [...meses].flatMap(ym => this.gastosDelMes(ym)).filter(g => g.cobro === 'pendiente' && montoCobrar(g) > 0)
+        .sort((a, b) => a.fecha.localeCompare(b.fecha));
+    },
 
     aplicarLocal(op) {
       const c = this.cache();
@@ -177,7 +203,12 @@
     cat: null,
     pagador: null,
     ultimoError: '',
-    pendientes: []
+    pendientes: [],
+    ambito: 'familiar',
+    porCobrar: false,
+    partes: null,          // null = sin dividir; si no, [{monto, categoria, ambito}]
+    filtro: '',            // filtro del resumen: '' | 'familiar' | 'personal'
+    clasifAmb: {}          // ámbito elegido en cada movimiento por clasificar
   };
 
   function pintarEstado() {
@@ -217,7 +248,35 @@
     if (!estado.pagador || !cfg.personas.includes(estado.pagador)) estado.pagador = cfg.yo;
     chipsRadio($('#chips-cat'), cfg.cats, estado.cat, v => estado.cat = v);
     chipsRadio($('#chips-pagador'), cfg.personas, estado.pagador, v => estado.pagador = v);
+    chipsRadio($('#chips-ambito'), AMBITOS, nombreAmb(estado.ambito), v => estado.ambito = amb(v.toLowerCase()));
+    $('#por-cobrar').checked = estado.porCobrar;
     if (!$('#fecha').value) $('#fecha').value = hoy();
+    pintarPartes();
+  }
+
+  const montoForm = () => Number($('#monto').value.replace(/\D/g, '')) || 0;
+  function pintarPartes() {
+    const dividido = !!estado.partes;
+    $('#partes-wrap').classList.toggle('oculto', !dividido);
+    $('#bloque-simple').classList.toggle('oculto', dividido);
+    $('#btn-dividir').textContent = dividido ? '✕ No dividir' : '✂️ Dividir en varias categorías o partes por cobrar';
+    if (!dividido) return;
+    const opcCat = c => cfg.cats.concat(COBRAR).map(x => `<option${x === c ? ' selected' : ''}>${esc(x)}</option>`).join('');
+    $('#partes').innerHTML = estado.partes.map((p, i) => `
+      <div class="parte" data-i="${i}">
+        <input class="p-monto" inputmode="numeric" placeholder="$ monto" value="${p.monto ? Number(p.monto).toLocaleString('es-CL') : ''}" aria-label="Monto de la parte ${i + 1}">
+        <select class="p-cat" aria-label="Categoría de la parte ${i + 1}"><option value="">Categoría…</option>${opcCat(p.categoria)}</select>
+        <button type="button" class="p-del" aria-label="Quitar parte">✕</button>
+        <select class="p-amb${p.categoria === COBRAR ? ' oculto' : ''}" aria-label="Familiar o personal">${AMBITOS.map(a => `<option value="${a.toLowerCase()}"${amb(p.ambito) === a.toLowerCase() ? ' selected' : ''}>${a}</option>`).join('')}</select>
+      </div>`).join('');
+    pintarResto();
+  }
+  function pintarResto() {
+    if (!estado.partes) return;
+    const resto = montoForm() - estado.partes.reduce((s, p) => s + (Number(p.monto) || 0), 0);
+    const el = $('#partes-resto');
+    el.textContent = resto === 0 ? '✓ Las partes suman el total' : resto > 0 ? `Falta asignar ${clp(resto)}` : `Te pasaste por ${clp(-resto)}`;
+    el.classList.toggle('mal', resto !== 0);
   }
 
   function pintarMesLabels() { $$('.mes-label').forEach(e => e.textContent = nombreMes(estado.mes)); }
@@ -229,8 +288,8 @@
     fPag.innerHTML = '<option value="">Todos</option>' + cfg.personas.map(c => `<option>${esc(c)}</option>`).join('');
     fCat.value = selCat; fPag.value = selPag;
 
-    const lista = store.gastosDelMes(estado.mes).filter(g => (!selCat || g.categoria === selCat) && (!selPag || g.pagador === selPag));
-    const total = lista.reduce((s, g) => s + Number(g.monto), 0);
+    const lista = store.gastosDelMes(estado.mes).filter(g => (!selCat || partesDe(g).some(p => p.categoria === selCat)) && (!selPag || g.pagador === selPag));
+    const total = lista.reduce((s, g) => s + partesDe(g).filter(p => p.categoria !== COBRAR && (!selCat || p.categoria === selCat)).reduce((t, p) => t + p.monto, 0), 0);
     $('#movs-total').textContent = `${lista.length} gasto${lista.length === 1 ? '' : 's'} · ${clp(total)}`;
     const ul = $('#lista-movs');
     if (!lista.length) { ul.innerHTML = `<li class="vacio">No hay gastos en este mes.${botonUltimoMes()}</li>`; return; }
@@ -241,8 +300,12 @@
         const [y, m, d] = g.fecha.split('-').map(Number);
         html += `<li class="dia">${new Date(y, m - 1, d).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'short' })}</li>`;
       }
+      const ps = partesDe(g), dividido = ps.length > 1;
+      const badges = (dividido ? '<span class="badge">Dividido</span>' : (ps[0].ambito === 'personal' ? '<span class="badge personal">Personal</span>' : ''))
+        + (g.cobro === 'pendiente' ? '<span class="badge cobrar">Por cobrar</span>' : g.cobro === 'cobrado' ? '<span class="badge cobrado">Cobrado</span>' : '');
       html += `<li class="mov${g._pend ? ' pendiente' : ''}">
-        <span class="cat">${esc(g.categoria)}</span><span class="monto">${clp(g.monto)}</span>
+        <span class="cat">${esc(dividido ? `${(ps.find(p => p.categoria !== COBRAR) || ps[0]).categoria} + ${ps.length - 1} más` : g.categoria)}${badges}</span><span class="monto">${clp(g.monto)}</span>
+        ${dividido ? `<span class="partes-det">${ps.map(p => `${esc(p.categoria)} ${clp(p.monto)}${p.categoria !== COBRAR && p.ambito === 'personal' ? ' (personal)' : ''}`).join(' · ')}</span>` : ''}
         <span class="meta"><span>${esc(g.pagador)}${g.nota ? ' · ' + esc(g.nota) : ''}${g.glosa ? ' · ' + esc(g.glosa) : ''}${g._pend ? ' · pendiente' : ''}</span>
           <span class="acciones"><button data-edit="${esc(g.id)}">Editar</button><button class="borrar" data-del="${esc(g.id)}">Borrar</button></span></span>
       </li>`;
@@ -281,10 +344,11 @@
   }
 
   function pintarResumen() {
-    const lista = store.gastosDelMes(estado.mes);
+    chipsRadio($('#r-filtro'), ['Todo', ...AMBITOS], estado.filtro ? nombreAmb(estado.filtro) : 'Todo', v => { estado.filtro = v === 'Todo' ? '' : amb(v.toLowerCase()); pintarResumen(); });
+    const lista = store.partesDelMes(estado.mes, estado.filtro);
     const total = lista.reduce((s, g) => s + Number(g.monto), 0);
     $('#r-total').textContent = clp(total);
-    const ant = store.gastosDelMes(sumarMes(estado.mes, -1));
+    const ant = store.partesDelMes(sumarMes(estado.mes, -1), estado.filtro);
     const totAnt = ant.reduce((s, g) => s + Number(g.monto), 0);
     $('#r-comparacion').textContent = totAnt
       ? `Mes anterior: ${clp(totAnt)} (${total >= totAnt ? '+' : ''}${Math.round((total - totAnt) / totAnt * 100)}%)`
@@ -293,6 +357,19 @@
     for (const p of cfg.personas) if (!personas.some(x => x[0] === p)) personas.push([p, 0]);
     barras($('#r-personas'), total ? personas : [], total);
     barras($('#r-categorias'), agrupar(lista, 'categoria'), total, true);
+    // familiar vs personal de cada uno
+    barras($('#r-ambitos'), agrupar(lista.map(p => ({ ...p, grupo: p.ambito === 'personal' ? 'Personal · ' + p.pagador : 'Familiar' })), 'grupo'), total);
+    // por cobrar (de cualquier mes)
+    const pc = store.porCobrar();
+    const totPc = pc.reduce((s, g) => s + montoCobrar(g), 0);
+    const fechaCorta = f => { const [y, m, d] = f.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' }); };
+    $('#r-cobrar').innerHTML = !pc.length ? '<p class="vacio">No tienes nada pendiente de cobro.</p>'
+      : `<p class="cobrar-total">Pendiente: ${clp(totPc)}</p>` + pc.map(g => `
+        <div class="cobrar-fila">
+          <span>${esc(g.nota || g.glosa || g.categoria)}</span>
+          <button type="button" data-cobrado="${esc(g.id)}">Cobrado ✓</button>
+          <span class="meta">${fechaCorta(g.fecha)} · ${clp(montoCobrar(g))} de ${clp(g.monto)} · pagó ${esc(g.pagador)}</span>
+        </div>`).join('');
   }
 
   function pintarAjustes() {
@@ -323,8 +400,11 @@
         <div class="meta">${fechaCorta(g.fecha)} · ${esc(g.origen)}${g.nota ? ' · ' + esc(g.nota) : ''}</div>
         ${p ? `<div class="parecido">¿Es el mismo gasto que anotaste el ${fechaCorta(p.fecha)}? ${esc(p.categoria)}${p.nota ? ' · ' + esc(p.nota) : ''} · ${esc(p.pagador)}
           <div class="otras"><button data-accion="duplicado">Sí, es el mismo</button></div></div>` : ''}
+        <div class="amb">${AMBITOS.map(a => `<button type="button" class="chip" role="radio" data-amb="${a.toLowerCase()}" aria-checked="${amb(estado.clasifAmb[g.id]) === a.toLowerCase()}">${a}</button>`).join('')}</div>
         <div class="chips">${cfg.cats.map(c => `<button type="button" class="chip" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
         <div class="otras">
+          <button data-accion="cobrar">🔁 Por cobrar</button>
+          <button data-accion="dividir">✂️ Dividir…</button>
           <button data-accion="transferencia">No es gasto (transferencia)</button>
           <button data-accion="ingreso">Es un ingreso</button>
         </div>
@@ -361,7 +441,7 @@
 
   function limpiarForm() {
     $('#monto').value = ''; $('#nota').value = ''; $('#fecha').value = hoy(); $('#edit-id').value = '';
-    estado.cat = null; estado.pagador = cfg.yo;
+    estado.cat = null; estado.pagador = cfg.yo; estado.ambito = 'familiar'; estado.porCobrar = false; estado.partes = null;
     $('#btn-guardar').textContent = 'Guardar gasto';
     $('#btn-cancelar-edit').classList.add('oculto');
     $('#titulo').textContent = TITULOS.agregar;
@@ -370,24 +450,44 @@
 
   $('#form-gasto').addEventListener('submit', async e => {
     e.preventDefault();
-    const monto = Number($('#monto').value.replace(/\D/g, ''));
+    const monto = montoForm();
     if (!monto) { toast('Ingresa un monto'); $('#monto').focus(); return; }
-    if (!estado.cat) { toast('Elige una categoría'); return; }
+    let partes = '', categoria = estado.cat, cobro = '';
+    if (estado.partes) {
+      const ps = estado.partes.filter(p => Number(p.monto) > 0 || p.categoria);
+      if (ps.length < 2) { toast('Una división necesita al menos dos partes'); return; }
+      if (ps.some(p => !(Number(p.monto) > 0) || !p.categoria)) { toast('Cada parte necesita monto y categoría'); return; }
+      const suma = ps.reduce((s, p) => s + Number(p.monto), 0);
+      if (suma !== monto) { toast(suma < monto ? `Falta asignar ${clp(monto - suma)}` : `Las partes suman ${clp(suma - monto)} de más`); return; }
+      partes = JSON.stringify(ps.map(p => ({ monto: Number(p.monto), categoria: p.categoria, ambito: p.categoria === COBRAR ? '' : amb(p.ambito) })));
+      categoria = (ps.find(p => p.categoria !== COBRAR) || ps[0]).categoria;
+      if (ps.some(p => p.categoria === COBRAR)) cobro = 'pendiente';
+    } else {
+      if (!categoria) { toast('Elige una categoría'); return; }
+      if (estado.porCobrar) cobro = 'pendiente';
+    }
     const editId = $('#edit-id').value;
-    const previo = editId ? Object.values(store.cache()).flat().concat(store.cola().map(c => c.gasto).filter(Boolean)).find(g => g.id === editId) : null;
+    const previo = editId ? Object.values(store.cache()).flat().concat(store.cola().map(c => c.gasto).filter(Boolean), estado.pendientes).find(g => g.id === editId) : null;
+    if (cobro && previo?.cobro === 'cobrado') cobro = 'cobrado';
     const gasto = {
       ...(previo || {}),
       id: editId || uid(),
       fecha: $('#fecha').value || hoy(),
       monto,
-      categoria: estado.cat,
+      categoria,
       pagador: estado.pagador,
       nota: $('#nota').value.trim(),
+      ambito: estado.partes ? '' : amb(estado.ambito),
+      partes,
+      cobro,
       creado: previo?.creado || new Date().toISOString(),
       registradoPor: previo?.registradoPor || cfg.yo
     };
-    delete gasto._pend;
-    if (gasto.tipo === 'posible_duplicado') gasto.tipo = 'gasto';
+    delete gasto._pend; delete gasto.parecido;
+    if (!gasto.tipo || gasto.tipo === 'posible_duplicado') gasto.tipo = previo ? 'gasto' : gasto.tipo;
+    if (previo && !esGasto(previo)) gasto.tipo = 'gasto';
+    if (gasto.tipo === 'gasto' && previo?.tipo === 'posible_duplicado') gasto.vinculo = '';
+    estado.pendientes = estado.pendientes.filter(x => x.id !== gasto.id);
     const btn = $('#btn-guardar'); btn.disabled = true;
     const op = editId ? 'update' : 'add';
     limpiarForm();
@@ -402,10 +502,28 @@
 
   $('#lista-clasificar').addEventListener('click', async e => {
     const li = e.target.closest('.clasif'); if (!li) return;
+    const ambB = e.target.closest('[data-amb]');
+    if (ambB) {
+      estado.clasifAmb[li.dataset.id] = ambB.dataset.amb;
+      $$('[data-amb]', li).forEach(x => x.setAttribute('aria-checked', x === ambB));
+      return;
+    }
     const chip = e.target.closest('[data-cat]'), acc = e.target.closest('[data-accion]');
     if (!chip && !acc) return;
     const id = li.dataset.id;
-    const body = chip ? { op: 'clasificar', id, categoria: chip.dataset.cat }
+    const g = estado.pendientes.find(x => x.id === id);
+    if (acc && acc.dataset.accion === 'dividir') { if (g) editar({ ...g, ambito: estado.clasifAmb[id] || g.ambito }); return; }
+    if (acc && acc.dataset.accion === 'cobrar') {
+      if (!g) return;
+      const gasto = { ...g, tipo: 'gasto', categoria: COBRAR, cobro: 'pendiente', partes: '', vinculo: '' };
+      delete gasto.parecido; delete gasto._pend;
+      estado.pendientes = estado.pendientes.filter(x => x.id !== id);
+      toast(`${clp(g.monto)} queda por cobrar`);
+      pintarTodo();
+      await store.cambiar({ op: 'update', gasto });
+      return;
+    }
+    const body = chip ? { op: 'clasificar', id, categoria: chip.dataset.cat, ambito: amb(estado.clasifAmb[id]) }
       : { op: 'tipo', id, tipo: acc.dataset.accion, aprender: acc.dataset.accion !== 'duplicado' };
     li.classList.add('ocupado');
     try {
@@ -432,16 +550,75 @@
     }
     if (edit) {
       const g = store.delMes(estado.mes).find(x => x.id === edit.dataset.edit);
-      if (!g) return;
-      $('#edit-id').value = g.id;
-      $('#monto').value = Number(g.monto).toLocaleString('es-CL');
-      $('#fecha').value = g.fecha;
-      $('#nota').value = g.nota || '';
-      estado.cat = g.categoria; estado.pagador = g.pagador;
-      $('#btn-guardar').textContent = 'Guardar cambios';
-      $('#btn-cancelar-edit').classList.remove('oculto');
-      irA('agregar');
+      if (g) editar(g);
     }
+  });
+
+  function editar(g) {
+    $('#edit-id').value = g.id;
+    $('#monto').value = Number(g.monto).toLocaleString('es-CL');
+    $('#fecha').value = g.fecha;
+    $('#nota').value = g.nota || '';
+    estado.cat = g.categoria === COBRAR ? null : (g.categoria || null);
+    estado.pagador = g.pagador || cfg.yo;
+    estado.ambito = amb(g.ambito);
+    estado.porCobrar = !!g.cobro && !g.partes;
+    const ps = g.partes ? partesDe(g) : null;
+    estado.partes = ps && ps.length > 1 ? ps : null;
+    $('#btn-guardar').textContent = 'Guardar cambios';
+    $('#btn-cancelar-edit').classList.remove('oculto');
+    irA('agregar');
+    $('#titulo').textContent = g.origen && g.origen !== 'manual' ? 'Clasificar movimiento' : 'Editar gasto';
+  }
+
+  // Dividir: partes del gasto
+  $('#btn-dividir').addEventListener('click', () => {
+    if (estado.partes) { estado.partes = null; pintarPartes(); return; }
+    const m = montoForm();
+    estado.partes = [
+      { monto: m, categoria: estado.porCobrar ? COBRAR : (estado.cat || ''), ambito: estado.ambito },
+      { monto: 0, categoria: '', ambito: estado.ambito }
+    ];
+    pintarPartes();
+  });
+  $('#btn-add-parte').addEventListener('click', () => {
+    const resto = montoForm() - estado.partes.reduce((s, p) => s + (Number(p.monto) || 0), 0);
+    estado.partes.push({ monto: Math.max(resto, 0), categoria: '', ambito: 'familiar' });
+    pintarPartes();
+  });
+  $('#partes').addEventListener('input', e => {
+    const fila = e.target.closest('.parte'); if (!fila) return;
+    const p = estado.partes[Number(fila.dataset.i)];
+    if (e.target.classList.contains('p-monto')) {
+      const n = e.target.value.replace(/\D/g, '').replace(/^0+/, '');
+      e.target.value = n ? Number(n).toLocaleString('es-CL') : '';
+      p.monto = Number(n) || 0;
+      pintarResto();
+    }
+  });
+  $('#partes').addEventListener('change', e => {
+    const fila = e.target.closest('.parte'); if (!fila) return;
+    const p = estado.partes[Number(fila.dataset.i)];
+    if (e.target.classList.contains('p-cat')) { p.categoria = e.target.value; pintarPartes(); }
+    if (e.target.classList.contains('p-amb')) p.ambito = e.target.value;
+  });
+  $('#partes').addEventListener('click', e => {
+    const b = e.target.closest('.p-del'); if (!b) return;
+    estado.partes.splice(Number(b.closest('.parte').dataset.i), 1);
+    if (!estado.partes.length) estado.partes = null;
+    pintarPartes();
+  });
+  $('#por-cobrar').addEventListener('change', e => { estado.porCobrar = e.target.checked; });
+  $('#monto').addEventListener('input', pintarResto);
+
+  // Marcar como cobrado
+  $('#r-cobrar').addEventListener('click', async e => {
+    const b = e.target.closest('[data-cobrado]'); if (!b) return;
+    const g = store.porCobrar().find(x => x.id === b.dataset.cobrado); if (!g) return;
+    const gasto = { ...g, cobro: 'cobrado' }; delete gasto._pend;
+    toast(`Cobrado: ${clp(montoCobrar(g))}`);
+    await store.cambiar({ op: 'update', gasto });
+    pintarTodo();
   });
 
   $('#btn-guardar-cfg').addEventListener('click', async () => {
@@ -482,8 +659,9 @@
   $('#cfg-yo').addEventListener('change', e => { LS.set('cfg.yo', e.target.value); estado.pagador = e.target.value; toast(`Este equipo es de ${e.target.value}`); });
 
   $('#btn-csv').addEventListener('click', () => {
-    const lista = store.gastosDelMes(estado.mes);
-    const filas = [['fecha', 'monto', 'categoria', 'pagador', 'nota', 'glosa banco']].concat(lista.map(g => [g.fecha, g.monto, g.categoria, g.pagador, g.nota || '', g.glosa || '']));
+    const lista = store.gastosDelMes(estado.mes).flatMap(g => partesDe(g).map(p => ({ ...g, ...p })));
+    const filas = [['fecha', 'monto', 'categoria', 'familiar/personal', 'pagador', 'nota', 'glosa banco', 'cobro']]
+      .concat(lista.map(g => [g.fecha, g.monto, g.categoria, g.categoria === COBRAR ? '' : g.ambito, g.pagador, g.nota || '', g.glosa || '', g.categoria === COBRAR ? g.cobro : '']));
     const csv = filas.map(f => f.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
