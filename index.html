@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="es-CL">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Gastos">
+  <title>Gastos familia</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1 id="titulo">Nuevo gasto</h1>
+    <span id="estado" class="estado" title="Estado de sincronización"></span>
+  </header>
+
+  <main>
+    <!-- AGREGAR -->
+    <section id="v-agregar" class="vista activa">
+      <form id="form-gasto" autocomplete="off">
+        <label class="monto-wrap">
+          <span class="peso">$</span>
+          <input id="monto" inputmode="numeric" placeholder="0" aria-label="Monto en pesos" required>
+        </label>
+
+        <div class="campo">
+          <span class="etiqueta">Categoría</span>
+          <div id="chips-cat" class="chips" role="radiogroup" aria-label="Categoría"></div>
+        </div>
+
+        <div class="campo">
+          <span class="etiqueta">¿Quién pagó?</span>
+          <div id="chips-pagador" class="segment" role="radiogroup" aria-label="Quién pagó"></div>
+        </div>
+
+        <div class="fila">
+          <label class="campo">
+            <span class="etiqueta">Fecha</span>
+            <input id="fecha" type="date" required>
+          </label>
+        </div>
+
+        <label class="campo">
+          <span class="etiqueta">Nota (opcional)</span>
+          <input id="nota" type="text" maxlength="120" placeholder="Ej: Líder, bencina, cumpleaños…">
+        </label>
+
+        <input type="hidden" id="edit-id">
+        <button type="submit" class="btn-primario" id="btn-guardar">Guardar gasto</button>
+        <button type="button" class="btn-secundario oculto" id="btn-cancelar-edit">Cancelar edición</button>
+      </form>
+    </section>
+
+    <!-- MOVIMIENTOS -->
+    <section id="v-movs" class="vista">
+      <div class="mes-nav">
+        <button type="button" class="mes-btn" data-delta="-1" aria-label="Mes anterior">‹</button>
+        <strong class="mes-label"></strong>
+        <button type="button" class="mes-btn" data-delta="1" aria-label="Mes siguiente">›</button>
+      </div>
+      <div class="filtros">
+        <select id="f-cat" aria-label="Filtrar por categoría"><option value="">Todas las categorías</option></select>
+        <select id="f-pag" aria-label="Filtrar por persona"><option value="">Todos</option></select>
+      </div>
+      <button type="button" class="aviso-pend oculto" data-ir="clasificar"></button>
+      <p id="movs-total" class="total-linea"></p>
+      <ul id="lista-movs" class="lista"></ul>
+    </section>
+
+    <!-- RESUMEN -->
+    <section id="v-resumen" class="vista">
+      <div class="mes-nav">
+        <button type="button" class="mes-btn" data-delta="-1" aria-label="Mes anterior">‹</button>
+        <strong class="mes-label"></strong>
+        <button type="button" class="mes-btn" data-delta="1" aria-label="Mes siguiente">›</button>
+      </div>
+      <button type="button" class="aviso-pend oculto" data-ir="clasificar"></button>
+      <div class="tarjeta total-mes">
+        <span>Total del mes</span>
+        <strong id="r-total">$0</strong>
+        <small id="r-comparacion"></small>
+      </div>
+      <div class="tarjeta">
+        <h2>Por persona</h2>
+        <div id="r-personas"></div>
+      </div>
+      <div class="tarjeta">
+        <h2>Por categoría</h2>
+        <div id="r-categorias"></div>
+      </div>
+    </section>
+
+    <!-- POR CLASIFICAR (movimientos importados del banco) -->
+    <section id="v-clasificar" class="vista">
+      <p class="ayuda">Movimientos de tus cartolas que la app no supo clasificar. Elige la categoría: la app la recuerda para ese comercio y la próxima vez lo hace sola.</p>
+      <ul id="lista-clasificar" class="lista"></ul>
+      <button type="button" class="btn-secundario" data-ir="movs">Volver a movimientos</button>
+    </section>
+
+    <!-- AJUSTES -->
+    <section id="v-ajustes" class="vista">
+      <div class="tarjeta">
+        <h2>Datos compartidos</h2>
+        <p class="ayuda">Pega aquí la URL de la API de Google Sheets y la clave. Sin URL, la app guarda solo en este teléfono (modo local).</p>
+        <label class="campo"><span class="etiqueta">URL de la API (Apps Script)</span>
+          <input id="cfg-url" type="url" placeholder="https://script.google.com/macros/s/…/exec"></label>
+        <label class="campo"><span class="etiqueta">Clave</span>
+          <input id="cfg-token" type="text" placeholder="La misma clave de la planilla"></label>
+        <button type="button" class="btn-primario" id="btn-guardar-cfg">Guardar y probar conexión</button>
+        <p id="cfg-msg" class="ayuda"></p>
+      </div>
+      <div class="tarjeta">
+        <h2>Personas</h2>
+        <label class="campo"><span class="etiqueta">Nombres (separados por coma)</span>
+          <input id="cfg-personas" type="text"></label>
+        <label class="campo"><span class="etiqueta">¿Quién usa este teléfono?</span>
+          <select id="cfg-yo"></select></label>
+      </div>
+      <div class="tarjeta">
+        <h2>Categorías</h2>
+        <label class="campo"><span class="etiqueta">Una por línea (puedes poner un emoji al inicio)</span>
+          <textarea id="cfg-cats" rows="9"></textarea></label>
+        <button type="button" class="btn-secundario" id="btn-guardar-listas">Guardar personas y categorías</button>
+      </div>
+      <div class="tarjeta">
+        <h2>Exportar</h2>
+        <button type="button" class="btn-secundario" id="btn-csv">Descargar CSV del mes</button>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar" aria-label="Secciones">
+    <button type="button" data-vista="agregar" class="activa"><span>＋</span>Agregar</button>
+    <button type="button" data-vista="movs"><span>☰</span>Movimientos</button>
+    <button type="button" data-vista="resumen"><span>▥</span>Resumen</button>
+    <button type="button" data-vista="ajustes"><span>⚙</span>Ajustes</button>
+  </nav>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>
