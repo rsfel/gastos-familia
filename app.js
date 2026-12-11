@@ -9,7 +9,7 @@
   // ---------- Configuración ----------
   const CATS_DEFAULT = [
     '🛒 Supermercado', '🍽️ Comida fuera', '🏠 Casa y cuentas', '🚗 Transporte',
-    '💊 Salud', '🎓 Educación', '🎉 Entretención', '👕 Ropa', '🛍️ Compras', '🍦 Gustitos',
+    '💊 Salud', '⚽ Deporte', '🎓 Educación', '🎉 Entretención', '👕 Ropa', '🛍️ Compras', '🍦 Gustitos',
     '📺 Suscripciones', '🛡️ Seguros', '🎁 Regalos', '✈️ Viajes', '💸 Intereses', '🏦 Bancos y comisiones',
     '🤷 No sé', '📦 Otros'
   ];
@@ -64,6 +64,15 @@
       LS.set('cfg.cats', lista);
     }
     LS.set('cfg.catsV3', true);
+    // v4: Deporte, justo después de Salud
+    const c5 = LS.get('cfg.cats', null);
+    if (c5 && !LS.get('cfg.catsV4', false) && !c5.includes('⚽ Deporte')) {
+      const i = c5.indexOf('💊 Salud');
+      const j = i >= 0 ? i + 1 : Math.max(0, c5.indexOf('📦 Otros'));
+      c5.splice(j >= 0 ? j : c5.length, 0, '⚽ Deporte');
+      LS.set('cfg.cats', c5);
+    }
+    LS.set('cfg.catsV4', true);
   })();
   const esGiro = g => /^GIRO\b|CAJERO|REDBANC|RETIRO EFECTIVO/.test(String(g.glosa || '').toUpperCase());
 
