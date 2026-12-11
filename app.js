@@ -153,11 +153,11 @@
         await apiPost(q[0]);
         q = store.cola(); q.shift(); store.guardarCola(q);
       }
-      // 2) traer el mes visible y el anterior (para comparar)
-      for (const ym of new Set([estado.mes, sumarMes(estado.mes, -1)])) {
-        const j = await apiGet({ mes: ym });
-        const c = store.cache(); c[ym] = j.gastos; store.guardarCache(c);
-      }
+      // 2) traer todos los gastos (son pocos miles a lo más) y ordenarlos por mes
+      const j = await apiGet({});
+      const c = {};
+      for (const g of j.gastos) (c[mesDe(g.fecha)] = c[mesDe(g.fecha)] || []).push(g);
+      store.guardarCache(c);
       // 3) movimientos del banco por clasificar
       estado.pendientes = (await apiGet({ pendientes: 1 })).gastos;
       estado.ultimoError = '';
@@ -233,7 +233,7 @@
     const total = lista.reduce((s, g) => s + Number(g.monto), 0);
     $('#movs-total').textContent = `${lista.length} gasto${lista.length === 1 ? '' : 's'} · ${clp(total)}`;
     const ul = $('#lista-movs');
-    if (!lista.length) { ul.innerHTML = '<li class="vacio">No hay gastos en este mes.</li>'; return; }
+    if (!lista.length) { ul.innerHTML = `<li class="vacio">No hay gastos en este mes.${botonUltimoMes()}</li>`; return; }
     let html = '', diaAnt = '';
     for (const g of lista) {
       if (g.fecha !== diaAnt) {
@@ -250,8 +250,22 @@
     ul.innerHTML = html;
   }
 
-  function barras(cont, pares, total) {
-    if (!pares.length) { cont.innerHTML = '<p class="vacio">Sin datos este mes.</p>'; return; }
+  // Último mes (antes del visible) que tiene gastos: para no mostrar una pantalla vacía sin salida
+  function ultimoMesConGastos() {
+    return Object.keys(store.cache()).filter(ym => ym < estado.mes && store.gastosDelMes(ym).length).sort().pop();
+  }
+  function botonUltimoMes() {
+    const ym = ultimoMesConGastos();
+    return ym ? `<br><button type="button" class="btn-secundario ir-mes" data-mes="${ym}">Ver ${esc(nombreMes(ym))}</button>` : '';
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('.ir-mes'); if (!b) return;
+    estado.mes = b.dataset.mes;
+    pintarTodo();
+  });
+
+  function barras(cont, pares, total, conBoton) {
+    if (!pares.length) { cont.innerHTML = `<p class="vacio">Sin datos este mes.${conBoton ? botonUltimoMes() : ''}</p>`; return; }
     const max = Math.max(...pares.map(p => p[1]));
     cont.innerHTML = pares.map(([k, v]) => `
       <div class="barra-fila">
@@ -278,7 +292,7 @@
     const personas = agrupar(lista, 'pagador');
     for (const p of cfg.personas) if (!personas.some(x => x[0] === p)) personas.push([p, 0]);
     barras($('#r-personas'), total ? personas : [], total);
-    barras($('#r-categorias'), agrupar(lista, 'categoria'), total);
+    barras($('#r-categorias'), agrupar(lista, 'categoria'), total, true);
   }
 
   function pintarAjustes() {
