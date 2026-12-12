@@ -313,9 +313,11 @@
     const selCat = fCat.value, selPag = fPag.value;
     fCat.innerHTML = '<option value="">Todas las categorías</option>' + cfg.cats.map(c => `<option>${esc(c)}</option>`).join('');
     fPag.innerHTML = '<option value="">Todos</option>' + cfg.personas.map(c => `<option>${esc(c)}</option>`).join('');
-    fCat.value = selCat; fPag.value = selPag;
+    fCat.value = selCat; fPag.value = estado.fPagInicial ? selPag : cfg.yo;   // por defecto, solo lo que pagó quien usa el teléfono
+    estado.fPagInicial = true;
+    const selPagF = fPag.value;
 
-    const lista = store.gastosDelMes(estado.mes).filter(g => (!selCat || partesDe(g).some(p => p.categoria === selCat)) && (!selPag || g.pagador === selPag));
+    const lista = store.gastosDelMes(estado.mes).filter(g => (!selCat || partesDe(g).some(p => p.categoria === selCat)) && (!selPagF || g.pagador === selPagF));
     const total = lista.reduce((s, g) => s + partesDe(g).filter(p => p.categoria !== COBRAR && (!selCat || p.categoria === selCat)).reduce((t, p) => t + p.monto, 0), 0);
     $('#movs-total').textContent = `${lista.length} gasto${lista.length === 1 ? '' : 's'} · ${clp(total)}`;
     const ul = $('#lista-movs');
@@ -407,8 +409,12 @@
     $('#cfg-yo').innerHTML = cfg.personas.map(p => `<option${p === cfg.yo ? ' selected' : ''}>${esc(p)}</option>`).join('');
   }
 
+  // Cada uno clasifica solo lo que pagó (sin importar de quién es la tarjeta). El resumen sigue mostrando todo.
+  const esMio = g => !g.pagador || g.pagador === cfg.yo || !cfg.personas.includes(g.pagador);
+  const misPendientes = () => estado.pendientes.filter(esMio);
+
   function pintarAvisoPend() {
-    const n = estado.pendientes.length;
+    const n = misPendientes().length;
     $$('.aviso-pend').forEach(b => {
       b.classList.toggle('oculto', !n || !cfg.remoto);
       b.textContent = `🏦 ${n} movimiento${n === 1 ? '' : 's'} del banco por clasificar ›`;
@@ -417,7 +423,9 @@
 
   function pintarClasificar() {
     const ul = $('#lista-clasificar');
-    const lista = [...estado.pendientes].sort((a, b) => b.fecha.localeCompare(a.fecha));
+    const lista = misPendientes().sort((a, b) => b.fecha.localeCompare(a.fecha));
+    const otros = estado.pendientes.length - lista.length;
+    $('#clasif-quien').textContent = `Estás viendo lo que pagó ${cfg.yo}.` + (otros ? ` Hay ${otros} más de ${cfg.personas.filter(x => x !== cfg.yo).join(' y ')}, que se ven en su teléfono.` : '');
     if (!lista.length) { ul.innerHTML = '<li class="vacio">¡Todo clasificado! 🎉</li>'; return; }
     const fechaCorta = f => { const [y, m, d] = f.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' }); };
     ul.innerHTML = lista.map(g => {
@@ -435,6 +443,7 @@
           <button data-accion="dividir">✂️ Dividir…</button>
           <button data-accion="transferencia">No es gasto (transferencia)</button>
           <button data-accion="ingreso">Es un ingreso</button>
+          ${cfg.personas.filter(x => x !== cfg.yo).map(x => `<button data-accion="pasar" data-a="${esc(x)}">Lo pagó ${esc(x)}</button>`).join('')}
         </div>
       </li>`;
     }).join('');
@@ -541,6 +550,16 @@
     const id = li.dataset.id;
     const g = estado.pendientes.find(x => x.id === id);
     if (acc && acc.dataset.accion === 'dividir') { if (g) editar({ ...g, ambito: estado.clasifAmb[id] || g.ambito }); return; }
+    if (acc && acc.dataset.accion === 'pasar') {
+      if (!g) return;
+      const gasto = { ...g, pagador: acc.dataset.a };
+      delete gasto.parecido; delete gasto._pend;
+      g.pagador = acc.dataset.a;
+      toast(`Pasado a ${acc.dataset.a}: lo clasifica desde su teléfono`);
+      pintarTodo();
+      await store.cambiar({ op: 'update', gasto });
+      return;
+    }
     if (acc && acc.dataset.accion === 'cobrar') {
       if (!g) return;
       const gasto = { ...g, tipo: 'gasto', categoria: COBRAR, cobro: 'pendiente', partes: '', vinculo: '' };
