@@ -437,6 +437,7 @@
         ${p ? `<div class="parecido">¿Es el mismo gasto que anotaste el ${fechaCorta(p.fecha)}? ${esc(p.categoria)}${p.nota ? ' · ' + esc(p.nota) : ''} · ${esc(p.pagador)}
           <div class="otras"><button data-accion="duplicado">Sí, es el mismo</button></div></div>` : ''}
         <div class="amb">${AMBITOS.map(a => `<button type="button" class="chip" role="radio" data-amb="${a.toLowerCase()}" aria-checked="${amb(estado.clasifAmb[g.id]) === a.toLowerCase()}">${a}</button>`).join('')}</div>
+        ${g.comercio && !esGiro(g) ? `<label class="auto"><input type="checkbox" data-auto> Clasificar automáticamente así en adelante <span class="com">(${esc(g.comercio)})</span></label>` : ''}
         <div class="chips">${cfg.cats.map(c => `<button type="button" class="chip" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
         <div class="otras">
           <button data-accion="cobrar">🔁 Por cobrar</button>
@@ -570,14 +571,16 @@
       await store.cambiar({ op: 'update', gasto });
       return;
     }
-    const body = chip ? { op: 'clasificar', id, categoria: chip.dataset.cat, ambito: amb(estado.clasifAmb[id]) }
-      : { op: 'tipo', id, tipo: acc.dataset.accion, aprender: acc.dataset.accion !== 'duplicado' };
+    const auto = !!(li.querySelector('[data-auto]') || {}).checked;   // la persona decide si se aplica solo a ese comercio en adelante
+    const body = chip ? { op: 'clasificar', id, categoria: chip.dataset.cat, ambito: amb(estado.clasifAmb[id]), aprender: auto }
+      : { op: 'tipo', id, tipo: acc.dataset.accion, aprender: auto && acc.dataset.accion !== 'duplicado' };
     li.classList.add('ocupado');
     try {
       const r = await apiPost(body);
       estado.pendientes = estado.pendientes.filter(g => g.id !== id);
       const extra = r.otros ? ` y ${r.otros} más del mismo comercio` : '';
-      toast(chip ? `Guardado en ${chip.dataset.cat}${extra}` : acc.dataset.accion === 'duplicado' ? 'Listo, no se cuenta dos veces' : `Marcado${extra}`);
+      const regla = auto && g && g.comercio ? ` · ${g.comercio} se clasificará así en adelante` : '';
+      toast(chip ? `Guardado en ${chip.dataset.cat}${extra}${regla}` : acc.dataset.accion === 'duplicado' ? 'Listo, no se cuenta dos veces' : `Marcado${extra}${regla}`);
       if (r.otros) await sync(); else pintarTodo();
     } catch (err) {
       li.classList.remove('ocupado');
