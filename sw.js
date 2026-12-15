@@ -1,6 +1,6 @@
 // Service worker: guarda la "cáscara" de la app para que abra sin señal.
 // Las llamadas a la planilla (script.google.com) nunca se guardan en caché.
-const VERSION = 'gastos-v6';
+const VERSION = 'gastos-v7';
 const ARCHIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 

@@ -235,7 +235,8 @@
     porCobrar: false,
     partes: null,          // null = sin dividir; si no, [{monto, categoria, ambito}]
     filtro: '',            // filtro del resumen: '' | 'familiar' | 'personal'
-    clasifAmb: {}          // ámbito elegido en cada movimiento por clasificar
+    clasifAmb: {},         // ámbito elegido en cada movimiento por clasificar
+    clasifNota: {}         // nota escrita (para no perderla si la lista se vuelve a pintar)
   };
 
   function pintarEstado() {
@@ -432,7 +433,8 @@
       const p = g.parecido;
       return `<li class="clasif" data-id="${esc(g.id)}">
         <div class="cab"><span>${esc(g.glosa || g.nota)}</span><span class="monto">${clp(g.monto)}</span></div>
-        <div class="meta">${fechaCorta(g.fecha)} · ${esc(g.origen)}${g.nota ? ' · ' + esc(g.nota) : ''}</div>
+        <div class="meta">${fechaCorta(g.fecha)} · ${esc(g.origen)}</div>
+        <input class="nota-clasif" data-nota type="text" maxlength="200" placeholder="Nota (opcional): ej. cumpleaños de la abuela" value="${esc(estado.clasifNota[g.id] ?? g.nota ?? '')}">
         ${esGiro(g) ? '<div class="parecido">💵 Retiro en efectivo: ¿en qué se usó? Elige esa categoría, o divídelo si fue para varias cosas.</div>' : ''}
         ${p ? `<div class="parecido">¿Es el mismo gasto que anotaste el ${fechaCorta(p.fecha)}? ${esc(p.categoria)}${p.nota ? ' · ' + esc(p.nota) : ''} · ${esc(p.pagador)}
           <div class="otras"><button data-accion="duplicado">Sí, es el mismo</button></div></div>` : ''}
@@ -538,6 +540,11 @@
 
   $$('[data-ir]').forEach(b => b.addEventListener('click', () => irA(b.dataset.ir)));
 
+  $('#lista-clasificar').addEventListener('input', e => {
+    const li = e.target.closest('.clasif');
+    if (li && e.target.matches('[data-nota]')) estado.clasifNota[li.dataset.id] = e.target.value;
+  });
+
   $('#lista-clasificar').addEventListener('click', async e => {
     const li = e.target.closest('.clasif'); if (!li) return;
     const ambB = e.target.closest('[data-amb]');
@@ -550,10 +557,11 @@
     if (!chip && !acc) return;
     const id = li.dataset.id;
     const g = estado.pendientes.find(x => x.id === id);
-    if (acc && acc.dataset.accion === 'dividir') { if (g) editar({ ...g, ambito: estado.clasifAmb[id] || g.ambito }); return; }
+    const nota = ((li.querySelector('[data-nota]') || {}).value || '').trim();
+    if (acc && acc.dataset.accion === 'dividir') { if (g) editar({ ...g, nota, ambito: estado.clasifAmb[id] || g.ambito }); return; }
     if (acc && acc.dataset.accion === 'pasar') {
       if (!g) return;
-      const gasto = { ...g, pagador: acc.dataset.a };
+      const gasto = { ...g, nota, pagador: acc.dataset.a };
       delete gasto.parecido; delete gasto._pend;
       g.pagador = acc.dataset.a;
       toast(`Pasado a ${acc.dataset.a}: lo clasifica desde su teléfono`);
@@ -563,7 +571,7 @@
     }
     if (acc && acc.dataset.accion === 'cobrar') {
       if (!g) return;
-      const gasto = { ...g, tipo: 'gasto', categoria: COBRAR, cobro: 'pendiente', partes: '', vinculo: '' };
+      const gasto = { ...g, nota, tipo: 'gasto', categoria: COBRAR, cobro: 'pendiente', partes: '', vinculo: '' };
       delete gasto.parecido; delete gasto._pend;
       estado.pendientes = estado.pendientes.filter(x => x.id !== id);
       toast(`${clp(g.monto)} queda por cobrar`);
@@ -572,8 +580,8 @@
       return;
     }
     const auto = !!(li.querySelector('[data-auto]') || {}).checked;   // la persona decide si se aplica solo a ese comercio en adelante
-    const body = chip ? { op: 'clasificar', id, categoria: chip.dataset.cat, ambito: amb(estado.clasifAmb[id]), aprender: auto }
-      : { op: 'tipo', id, tipo: acc.dataset.accion, aprender: auto && acc.dataset.accion !== 'duplicado' };
+    const body = chip ? { op: 'clasificar', id, categoria: chip.dataset.cat, ambito: amb(estado.clasifAmb[id]), aprender: auto, nota }
+      : { op: 'tipo', id, tipo: acc.dataset.accion, aprender: auto && acc.dataset.accion !== 'duplicado', nota };
     li.classList.add('ocupado');
     try {
       const r = await apiPost(body);
